@@ -1,0 +1,50 @@
+# CI for the BPCalculator.
+# Runs on every push to the repo and on pull requests.
+# to do branch strategy - protect master - allow sub branch and then merge to master after checks pass.
+name: BP Calculator Pipeline
+
+run-name: ${{ github.actor }} bp calculator
+
+on:
+  push:
+  pull_request:
+
+# This workflow only reads. May change
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      # grab the code from the repo
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # Install the .NET net9.0 version
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '9.0.x'
+
+      # Restores the dependencies and tools of a project
+      - name: Restore dependencies
+        run: dotnet restore BPCalculator.sln
+
+      # Build project
+      - name: Build
+        run: dotnet build BPCalculator.sln --configuration Release --no-restore
+
+      # Run unit tests. The solution has no test project yet, so this currently
+      # reports zero tests; need to add a Tests.csproj
+      - name: Unit Test
+        run: dotnet test BPCalculator.sln --configuration Release --no-build
+
+      # Keep the built output as a downloadable artefact of the run.
+      - name: Upload build artefact
+        uses: actions/upload-artifact@v7
+        with:
+          name: bp-calculator-release
+          path: BPCalculator/bin/Release/net9.0/
+          retention-days: 7
