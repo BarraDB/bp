@@ -8,8 +8,8 @@ run-name: ${{ github.actor }} bp calculator
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
-# This workflow only reads. May change
 permissions:
   contents: read
 
