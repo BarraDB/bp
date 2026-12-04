@@ -36,10 +36,34 @@ jobs:
       - name: Build
         run: dotnet build BPCalculator.sln --configuration Release --no-restore
 
-      # Run unit tests. The solution has no test project yet, so this currently
-      # reports zero tests; need to add a Tests.csproj
+      # Run unit tests and collect code coverage. --collect:"XPlat Code Coverage"
+      # is the Coverlet collector; it writes Cobertura XML to
+      # BPCalculator.Tests/TestResults/<guid>/coverage.cobertura.xml
       - name: Unit Test
-        run: dotnet test BPCalculator.sln --configuration Release --no-build
+        run: dotnet test BPCalculator.sln --configuration Release --no-build --collect:"XPlat Code Coverage"
+
+      # Restore the pinned CLI tools listed in dotnet-tools.json (ReportGenerator).
+      - name: Restore report tool
+        run: dotnet tool restore
+
+      # Turn the XML into a console summary and an HTML report.
+      - name: Coverage report
+        run: |
+          dotnet tool run reportgenerator \
+            "-reports:BPCalculator.Tests/TestResults/*/coverage.cobertura.xml" \
+            "-targetdir:BPCalculator.Tests/TestResults/report" \
+            "-reporttypes:TextSummary;Html"
+          cat BPCalculator.Tests/TestResults/report/Summary.txt
+
+      # Show the same summary on the run's Summary page.
+      - name: Add coverage to job summary
+        run: |
+          {
+            echo '## Coverage summary'
+            echo '```'
+            cat BPCalculator.Tests/TestResults/report/Summary.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # Keep the built output as a downloadable artefact of the run.
       - name: Upload build artefact
@@ -47,4 +71,12 @@ jobs:
         with:
           name: bp-calculator-release
           path: BPCalculator/bin/Release/net9.0/
+          retention-days: 7
+
+      # Downloadable browsable coverage report.
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v7
+        with:
+          name: bp-calculator-coverage
+          path: BPCalculator.Tests/TestResults/report/
           retention-days: 7
