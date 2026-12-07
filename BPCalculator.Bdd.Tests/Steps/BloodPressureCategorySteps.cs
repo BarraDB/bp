@@ -42,8 +42,7 @@ namespace BPCalculator.Bdd.Tests.Steps
         [Then(@"the mean arterial pressure is (.*)")]
         public void ThenTheMeanArterialPressureIs(double expected)
         {
-            // Both sides are rounded to one decimal place, so an exact
-            // comparison is safe here.
+            // Both sides are rounded to one decimal place.
             Assert.AreEqual(expected, meanArterialPressure);
         }
     }
