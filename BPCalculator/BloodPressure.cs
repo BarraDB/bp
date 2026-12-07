@@ -34,6 +34,20 @@ namespace BPCalculator
         [Range(DiastolicMin, DiastolicMax, ErrorMessage = "Invalid Diastolic Value")]
         public int Diastolic { get; set; }                      // mmHG
 
+        // Mean arterial pressure (MAP): the average pressure in the arteries
+        // during one heartbeat. Diastolic counts twice, because the heart
+        // spends longer in diastole than in systole.
+        // Formula: (systolic + 2 x diastolic) / 3, to one decimal place.
+        public double MeanArterialPressure
+        {
+            get
+            {
+                if (Systolic <= 0 || Diastolic <= 0)
+                    return 0;
+                return Math.Round((Systolic + 2 * Diastolic) / 3.0, 1);
+            }
+        }
+
         // calculate BP category
         public BPCategory Category
         {

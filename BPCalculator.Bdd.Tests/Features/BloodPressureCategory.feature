@@ -86,3 +86,16 @@ Rule: Any value in the high band is reported as high blood pressure
 			| 115      | 90        | High     |
 			| 140      | 90        | High     |
 			| 180      | 110       | High     |
+
+Rule: The calculator also reports mean arterial pressure
+
+	Scenario Outline: Mean arterial pressure uses the diastolic value twice
+		When I calculate the mean arterial pressure from <systolic> over <diastolic>
+		Then the mean arterial pressure is <map>
+
+		Examples:
+			| systolic | diastolic | map   |
+			| 120      | 80        | 93.3  |
+			| 100      | 60        | 73.3  |
+			| 140      | 90        | 106.7 |
+			| 190      | 100       | 130   |

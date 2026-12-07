@@ -115,6 +115,26 @@ namespace BPCalculator.Tests
         }
 
         [TestMethod]
+        [DataRow(120, 80, 93.3)]
+        [DataRow(100, 60, 73.3)]
+        [DataRow(140, 90, 106.7)]
+        [DataRow(190, 100, 130.0)]
+        public void MeanArterialPressure_ForKnownReadings_ReturnsTheExpectedValue(
+            int systolic, int diastolic, double expected)
+        {
+            // (systolic + 2 x diastolic) / 3, rounded to one decimal place.
+            var reading = new BloodPressure { Systolic = systolic, Diastolic = diastolic };
+            Assert.AreEqual(expected, reading.MeanArterialPressure);
+        }
+
+        [TestMethod]
+        public void MeanArterialPressure_WhenNoReadingIsEntered_IsZero()
+        {
+            // A new BloodPressure has no values, so there is nothing to report.
+            Assert.AreEqual(0.0, new BloodPressure().MeanArterialPressure);
+        }
+
+        [TestMethod]
         public void Category_ThroughoutTheAllowedRange_AlwaysReturnsACategory()
         {
             for (int sys = BloodPressure.SystolicMin; sys <= BloodPressure.SystolicMax; sys += 10)
