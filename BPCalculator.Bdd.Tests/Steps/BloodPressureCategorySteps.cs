@@ -9,6 +9,7 @@ namespace BPCalculator.Bdd.Tests.Steps
     {
         private BloodPressure bp;
         private BPCategory category;
+        private double meanArterialPressure;
 
         [Given("a calculator")]
         public void GivenACalculator()
@@ -28,6 +29,21 @@ namespace BPCalculator.Bdd.Tests.Steps
         public void ThenTheCategoryIs(string expectedCategory)
         {
             Assert.AreEqual(CategoryNames.Parse(expectedCategory), category);
+        }
+
+        [When(@"I calculate the mean arterial pressure from (\d+) over (\d+)")]
+        public void WhenICalculateTheMeanArterialPressure(int systolic, int diastolic)
+        {
+            bp.Systolic = systolic;
+            bp.Diastolic = diastolic;
+            meanArterialPressure = bp.MeanArterialPressure;
+        }
+
+        [Then(@"the mean arterial pressure is (.*)")]
+        public void ThenTheMeanArterialPressureIs(double expected)
+        {
+            // Both sides are rounded to one decimal place.
+            Assert.AreEqual(expected, meanArterialPressure);
         }
     }
 
