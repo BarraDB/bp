@@ -16,7 +16,6 @@ on:
 # pull-requests: write lets SonarCloud post results
 permissions:
   contents: read
-  pull-requests: write
 
 # One run per branch. A new push cancels the run still in progress.
 concurrency:
@@ -141,6 +140,9 @@ jobs:
   code-quality:
     needs: build
     runs-on: ubuntu-latest
+
+    permissions:
+      pull-requests: write
 
     # SONAR_TOKEN for api access to project.
     env:
