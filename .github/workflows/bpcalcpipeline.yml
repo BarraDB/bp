@@ -71,6 +71,18 @@ jobs:
       - name: Build
         run: dotnet build BPCalculator.sln --configuration Release --no-restore
 
+      # Security: fail fast when any referenced package as a published advisory.
+      #  data comes from the GitHub
+      - name: Dependency vulnerability scan
+        run: |
+          set -o pipefail
+          dotnet list package --vulnerable --include-transitive | tee vulnerable.txt
+          if grep -q 'GHSA-' vulnerable.txt; then
+            echo '::error::NuGet reported vulnerable packages. Raise their versions, then push again.'
+            exit 1
+          fi
+          echo 'Dependency scan: no vulnerable NuGet packages (direct or transitive).' >> "$GITHUB_STEP_SUMMARY"
+
       # Run unit and BDD tests and collect code coverage. --collect:"XPlat Code
       # Coverage" is the Coverlet. Writes Cobertura
       # XML to its own TestResults/<guid>/coverage.cobertura.xml
