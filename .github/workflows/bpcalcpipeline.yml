@@ -14,8 +14,8 @@ on:
     branches: [master]
   workflow_dispatch:
 
-# contents: read covers the checkout. pull-requests: write lets SonarCloud post its
-# pull request analysis using this job's token.
+# read covers the checkout. 
+# pull-requests: write lets SonarCloud post results
 permissions:
   contents: read
   pull-requests: write
@@ -24,10 +24,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
-    # SONAR_TOKEN guards the four SonarCloud steps below. Without the secret the
-    # steps are skipped and this job behaves exactly as it did before SonarCloud.
-    # The organisation key and project key come from repository variables, so no
-    # identifier or credential is written into this file.
+    # SONAR_TOKEN for api access to project.
     env:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       SONAR_ORG: ${{ vars.SONAR_ORG }}
@@ -45,17 +42,12 @@ jobs:
         with:
           dotnet-version: '9.0.x'
 
-      # Sonar step 1. The scanner registers Roslyn analyzers through MSBuild, so it
-      # must be installed and started before the build, and closed after the tests.
-      # Version pinned so a scanner release cannot change the analysis mid-coursework.
+      # Sonar install
       - name: Install SonarScanner for .NET
         if: env.SONAR_TOKEN != ''
         run: dotnet tool install --global dotnet-sonarscanner --version $SONAR_SCANNER_VERSION
 
-      # Sonar step 2. sonar.qualitygate.wait=true makes this step block until SonarCloud
-      # finishes and then fail if the quality gate fails, so the gate really protects master.
-      # Cobertura paths are relative to the solution. Program/Startup are excluded from
-      # coverage because they are host bootstrap code and are only covered by integration tests.
+      # Sonar scan and wait for result. Exclude packages.
       - name: Start SonarCloud analysis
         if: env.SONAR_TOKEN != ''
         run: |
@@ -84,16 +76,12 @@ jobs:
       - name: Unit Test
         run: dotnet test BPCalculator.sln --configuration Release --no-build --collect:"XPlat Code Coverage" --logger trx
 
-      # Sonar step 3. Uploads the collected Roslyn issues and the Cobertura coverage,
-      # then waits for the quality gate because of the wait flag on begin.
+      # Sonar upload and exit if reported
       - name: Finish SonarCloud analysis
         if: env.SONAR_TOKEN != ''
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
 
-      # Sonar step 4. Reads back the gate result so it is visible on the run page, not
-      # only inside SonarCloud. always() shows the result even when the analysis step
-      # above failed on the gate, and "|| echo" stops this step adding a second failure.
-      # jq is preinstalled on ubuntu runners, so parsing needs no extra tool here.
+      # Sonar post results into summary, continues if failed.
       - name: Add SonarCloud gate result to job summary
         if: ${{ always() && env.SONAR_TOKEN != '' }}
         run: |
