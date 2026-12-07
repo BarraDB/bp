@@ -259,3 +259,5 @@ paket-files/
 # Python Tools for Visual Studio (PTVS)
 __pycache__/
 *.pyc
+# Visual Studio solution file generated on folder open; not part of the build
+*.slnx

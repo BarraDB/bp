@@ -1,0 +1,7 @@
+﻿# Reqnroll generates the code-behind from each .feature file at build time.
+*.feature.cs
+
+# Test output (coverage XML, build artefacts).
+TestResults/
+bin/
+obj/

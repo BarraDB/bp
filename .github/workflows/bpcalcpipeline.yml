@@ -1,13 +1,17 @@
 # CI for the BPCalculator.
-# Runs on every push to the repo and on pull requests.
-# to do branch strategy - protect master - allow sub branch and then merge to master after checks pass.
+# Runs on pushes to master and on pull requests into master.
+# Branch strategy: work on a feature branch, open a pull request into master.
+# Remaining step: protect master in GitHub settings (Settings -> Branches),
+# which will require this pipeline to pass before a merge.
 name: BP Calculator Pipeline
 
 run-name: ${{ github.actor }} bp calculator
 
 on:
   push:
+    branches: [master]
   pull_request:
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -36,24 +40,24 @@ jobs:
       - name: Build
         run: dotnet build BPCalculator.sln --configuration Release --no-restore
 
-      # Run unit tests and collect code coverage. --collect:"XPlat Code Coverage"
-      # is the Coverlet collector; it writes Cobertura XML to
-      # BPCalculator.Tests/TestResults/<guid>/coverage.cobertura.xml
+      # Run unit and BDD tests and collect code coverage. --collect:"XPlat Code
+      # Coverage" is the Coverlet. Writes Cobertura
+      # XML to its own TestResults/<guid>/coverage.cobertura.xml
       - name: Unit Test
         run: dotnet test BPCalculator.sln --configuration Release --no-build --collect:"XPlat Code Coverage"
 
-      # Restore the pinned CLI tools listed in dotnet-tools.json (ReportGenerator).
+      # Restore the CLI tools
       - name: Restore report tool
         run: dotnet tool restore
 
-      # Turn the XML into a console summary and an HTML report.
+      # Create coverage report with cobertura
       - name: Coverage report
         run: |
           dotnet tool run reportgenerator \
-            "-reports:BPCalculator.Tests/TestResults/*/coverage.cobertura.xml" \
-            "-targetdir:BPCalculator.Tests/TestResults/report" \
+            "-reports:**/TestResults/*/coverage.cobertura.xml" \
+            "-targetdir:TestResults/report" \
             "-reporttypes:TextSummary;Html"
-          cat BPCalculator.Tests/TestResults/report/Summary.txt
+          cat TestResults/report/Summary.txt
 
       # Show the same summary on the run's Summary page.
       - name: Add coverage to job summary
@@ -61,7 +65,7 @@ jobs:
           {
             echo '## Coverage summary'
             echo '```'
-            cat BPCalculator.Tests/TestResults/report/Summary.txt
+            cat TestResults/report/Summary.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -78,5 +82,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: bp-calculator-coverage
-          path: BPCalculator.Tests/TestResults/report/
+          path: TestResults/report/
           retention-days: 7
