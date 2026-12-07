@@ -43,8 +43,9 @@ jobs:
       # Run unit and BDD tests and collect code coverage. --collect:"XPlat Code
       # Coverage" is the Coverlet. Writes Cobertura
       # XML to its own TestResults/<guid>/coverage.cobertura.xml
+      # logger trx to include bdd
       - name: Unit Test
-        run: dotnet test BPCalculator.sln --configuration Release --no-build --collect:"XPlat Code Coverage"
+        run: dotnet test BPCalculator.sln --configuration Release --no-build --collect:"XPlat Code Coverage" --logger trx
 
       # Restore the CLI tools
       - name: Restore report tool
@@ -59,14 +60,26 @@ jobs:
             "-reporttypes:TextSummary;Html"
           cat TestResults/report/Summary.txt
 
-      # Show the same summary on the run's Summary page.
-      - name: Add coverage to job summary
+      # Show the coverage figures and every test and scenario name on the run's
+      # Summary page. The names come from the .trx files written by the test
+      # step, so the BDD scenarios are listed one per example row.
+      - name: Add coverage and test list to job summary
         run: |
           {
             echo '## Coverage summary'
             echo '```'
             cat TestResults/report/Summary.txt
             echo '```'
+            echo '## Test results'
+            for trx in */TestResults/*.trx; do
+              [ -f "$trx" ] || continue
+              proj=$(basename "$(dirname "$(dirname "$trx")")")
+              total=$(grep -c '<UnitTestResult' "$trx")
+              passed=$(grep '<UnitTestResult' "$trx" | grep -c 'outcome="Passed"' || true)
+              echo ''
+              echo "### $proj: $passed of $total passed"
+              grep '<UnitTestResult' "$trx" | grep -o 'testName="[^"]*"' | sed 's/testName="/- /; s/"$//'
+            done
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Keep the built output as a downloadable artefact of the run.
@@ -77,10 +90,12 @@ jobs:
           path: BPCalculator/bin/Release/net9.0/
           retention-days: 7
 
-      # Downloadable browsable coverage report.
-      - name: Upload coverage report
+      # holds all tests and coverage report. Can see trx bdd in the downloaded artefact.
+      - name: Upload coverage and test results
         uses: actions/upload-artifact@v7
         with:
           name: bp-calculator-coverage
-          path: TestResults/report/
+          path: |
+            TestResults/report/
+            **/TestResults/*.trx
           retention-days: 7
