@@ -14,12 +14,22 @@ on:
     branches: [master]
   workflow_dispatch:
 
+# read covers the checkout. 
+# pull-requests: write lets SonarCloud post results
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
+    # SONAR_TOKEN for api access to project.
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_ORG: ${{ vars.SONAR_ORG }}
+      SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+      SONAR_SCANNER_VERSION: '12.1.0'
 
     steps:
       # grab the code from the repo
@@ -31,6 +41,27 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '9.0.x'
+
+      # Sonar install. passes on error for now.
+      - name: Install SonarScanner for .NET
+        if: env.SONAR_TOKEN != ''
+        continue-on-error: true
+        run: dotnet tool install --global dotnet-sonarscanner --version $SONAR_SCANNER_VERSION
+
+      # Sonar scan and wait for result. Exclude packages. continues on error for now.
+      - name: Start SonarCloud analysis
+        if: env.SONAR_TOKEN != ''
+        continue-on-error: true
+        run: |
+          dotnet sonarscanner begin \
+            /o:"$SONAR_ORG" \
+            /k:"$SONAR_PROJECT_KEY" \
+            /d:sonar.host.url=https://sonarcloud.io \
+            /d:sonar.token="$SONAR_TOKEN" \
+            /d:sonar.qualitygate.wait=true \
+            /d:sonar.cs.cobertura.reportsPaths="*/TestResults/*/coverage.cobertura.xml" \
+            /d:sonar.exclusions="BPCalculator/wwwroot/lib/**,**/TestResults/**,**/bin/**,**/obj/**" \
+            /d:sonar.coverage.exclusions="**/Program.cs,**/Startup.cs"
 
       # Restores the dependencies and tools of a project
       - name: Restore dependencies
@@ -46,6 +77,28 @@ jobs:
       # logger trx to include bdd
       - name: Unit Test
         run: dotnet test BPCalculator.sln --configuration Release --no-build --collect:"XPlat Code Coverage" --logger trx
+
+      # Sonar upload and exit if reported. continues on error.
+      - name: Finish SonarCloud analysis
+        if: env.SONAR_TOKEN != ''
+        continue-on-error: true
+        run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
+
+      # Sonar post results into summary, continues if failed.
+      - name: Add SonarCloud gate result to job summary
+        if: ${{ always() && env.SONAR_TOKEN != '' }}
+        run: |
+          {
+            echo '## SonarCloud quality gate'
+            echo ''
+            echo '```'
+            curl -fsSL --proto '=https' --tlsv1.2 --max-redirs 3 -u "$SONAR_TOKEN:" \
+              "https://sonarcloud.io/api/qualitygates/project_status?project=$SONAR_PROJECT_KEY" \
+              | jq -r '.data | "gate: \(.name) -> \(.status)",
+                        (.conditions[] | "  \(.key): \(.status) value:\(.measure.period.value // "-") threshold:\(.measure.period.threshold // "-")")' \
+              || echo 'could not read the gate result from the SonarCloud API'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # Restore the CLI tools
       - name: Restore report tool
