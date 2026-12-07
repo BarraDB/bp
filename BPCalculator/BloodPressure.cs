@@ -35,7 +35,7 @@ namespace BPCalculator
         public int Diastolic { get; set; }                      // mmHG
 
         // Mean arterial pressure (MAP): the average pressure in the arteries
-        // during a single heartbeat.
+        // during heartbeat.
         // Formula: (systolic + 2 x diastolic) / 3, rounded to one decimal place.
         public double MeanArterialPressure
         {
