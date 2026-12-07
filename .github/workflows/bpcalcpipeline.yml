@@ -89,7 +89,7 @@ jobs:
             echo '## SonarCloud quality gate'
             echo ''
             echo '```'
-            curl -fsSL -u "$SONAR_TOKEN:" \
+            curl -fsSL --cacert /etc/ssl/certs/ca-certificates.crt -u "$SONAR_TOKEN:" \
               "https://sonarcloud.io/api/qualitygates/project_status?project=$SONAR_PROJECT_KEY" \
               | jq -r '.data | "gate: \(.name) -> \(.status)",
                         (.conditions[] | "  \(.key): \(.status) value:\(.measure.period.value // "-") threshold:\(.measure.period.threshold // "-")")' \
