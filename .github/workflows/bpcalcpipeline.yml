@@ -125,10 +125,54 @@ jobs:
             "-reporttypes:TextSummary;Html"
           cat TestResults/report/Summary.txt
 
+      # Quality gate: the 80% line-coverage target. Uses previous report.
+      - name: Coverage quality gate
+        run: |
+          summary=TestResults/report/Summary.txt
+          target=BPCalculator.BloodPressure
+          threshold=80
+          summary_out=${GITHUB_STEP_SUMMARY:-/dev/null}
+
+          if [ ! -f "$summary" ]; then
+            echo "::error::Coverage report missing: $summary - the Coverage report step did not run."
+            exit 1
+          fi
+
+          pct=$(awk -v c="$target" '$1==c { gsub(/%/, "", $2); print $2; exit }' "$summary")
+          total=$(awk '/^[[:space:]]*Line coverage:/ { gsub(/%/, "", $NF); print $NF; exit }' "$summary")
+
+          if [ -z "$pct" ]; then
+            echo "::error::No coverage line for $target in $summary - the class may have been renamed."
+            exit 1
+          fi
+
+          result=pass
+          if ! awk -v p="$pct" -v t="$threshold" 'BEGIN { exit !(p + 0 >= t + 0) }'; then
+            result=fail
+          fi
+
+          {
+            echo '## Coverage gate'
+            echo ''
+            echo '| Scope | Line coverage | Threshold | Result |'
+            echo '| --- | --: | --: | --- |'
+            echo "| $target | $pct% | $threshold% | $result |"
+            echo "| Whole application | $total% | not gated | report only |"
+          } >> "$summary_out"
+
+          echo "$target line coverage: $pct% (threshold $threshold%)"
+          echo "Whole application line coverage: $total% (report only)"
+
+          if [ "$result" = fail ]; then
+            echo "::error::$target is at $pct% line coverage, below the $threshold% threshold."
+            exit 1
+          fi
+          echo "Coverage gate passed."
+
       # Show the coverage figures and every test and scenario name on the run's
       # Summary page. The names come from the .trx files written by the test
-      # step, so the BDD scenarios are listed one per example row.
       - name: Add coverage and test list to job summary
+        if: ${{ !cancelled() }}
         run: |
           {
             echo '## Coverage summary'
@@ -149,6 +193,7 @@ jobs:
 
       # Keep the built output as a downloadable artefact of the run.
       - name: Upload build artefact
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: bp-calculator-release
@@ -157,6 +202,7 @@ jobs:
 
       # holds all tests and coverage report. Can see trx bdd in the downloaded artefact.
       - name: Upload coverage and test results
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: bp-calculator-coverage
