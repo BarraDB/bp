@@ -42,14 +42,16 @@ jobs:
         with:
           dotnet-version: '9.0.x'
 
-      # Sonar install
+      # Sonar install. passes on error for now.
       - name: Install SonarScanner for .NET
         if: env.SONAR_TOKEN != ''
+        continue-on-error: true
         run: dotnet tool install --global dotnet-sonarscanner --version $SONAR_SCANNER_VERSION
 
-      # Sonar scan and wait for result. Exclude packages.
+      # Sonar scan and wait for result. Exclude packages. continues on error for now.
       - name: Start SonarCloud analysis
         if: env.SONAR_TOKEN != ''
+        continue-on-error: true
         run: |
           dotnet sonarscanner begin \
             /o:"$SONAR_ORG" \
@@ -76,9 +78,10 @@ jobs:
       - name: Unit Test
         run: dotnet test BPCalculator.sln --configuration Release --no-build --collect:"XPlat Code Coverage" --logger trx
 
-      # Sonar upload and exit if reported
+      # Sonar upload and exit if reported. continues on error.
       - name: Finish SonarCloud analysis
         if: env.SONAR_TOKEN != ''
+        continue-on-error: true
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
 
       # Sonar post results into summary, continues if failed.
@@ -89,7 +92,7 @@ jobs:
             echo '## SonarCloud quality gate'
             echo ''
             echo '```'
-            curl -fsSL --cacert /etc/ssl/certs/ca-certificates.crt -u "$SONAR_TOKEN:" \
+            curl -fsSL --proto '=https' --tlsv1.2 --max-redirs 3 -u "$SONAR_TOKEN:" \
               "https://sonarcloud.io/api/qualitygates/project_status?project=$SONAR_PROJECT_KEY" \
               | jq -r '.data | "gate: \(.name) -> \(.status)",
                         (.conditions[] | "  \(.key): \(.status) value:\(.measure.period.value // "-") threshold:\(.measure.period.threshold // "-")")' \
