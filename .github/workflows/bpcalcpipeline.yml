@@ -1,8 +1,6 @@
 # CI for the BPCalculator.
-# Runs on pushes to master and on pull requests into master.
 # Branch strategy: work on a feature branch, open a pull request into master.
-# Remaining step: protect master in GitHub settings (Settings -> Branches),
-# which will require this pipeline to pass before a merge.
+# master is protected by ruleset protect-master, which requires the "build" job.
 name: BP Calculator Pipeline
 
 run-name: ${{ github.actor }} bp calculator
@@ -14,22 +12,20 @@ on:
     branches: [master]
   workflow_dispatch:
 
-# read covers the checkout. 
+# read covers the checkout.
 # pull-requests: write lets SonarCloud post results
 permissions:
   contents: read
-  pull-requests: write
+
+# One run per branch. A new push cancels the run still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  # build is the required status check in ruleset protect-master.
   build:
     runs-on: ubuntu-latest
-
-    # SONAR_TOKEN for api access to project.
-    env:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-      SONAR_ORG: ${{ vars.SONAR_ORG }}
-      SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
-      SONAR_SCANNER_VERSION: '12.1.0'
 
     steps:
       # grab the code from the repo
@@ -42,16 +38,143 @@ jobs:
         with:
           dotnet-version: '9.0.x'
 
-      # Sonar install. passes on error for now.
+      # Restores the dependencies and tools of a project
+      - name: Restore dependencies
+        run: dotnet restore BPCalculator.sln
+
+      # Build project
+      - name: Build
+        run: dotnet build BPCalculator.sln --configuration Release --no-restore
+
+      # Run unit and BDD tests and collect code coverage. --collect:"XPlat Code
+      # Coverage" is the Coverlet collector. It writes Cobertura XML to its own
+      # TestResults/<guid>/coverage.cobertura.xml. The trx logger lists BDD scenarios.
+      - name: Unit Test
+        run: dotnet test BPCalculator.sln --configuration Release --no-build --collect:"XPlat Code Coverage" --logger trx
+
+      # Restore the pinned CLI tools
+      - name: Restore report tool
+        run: dotnet tool restore
+
+      # Create the coverage report - coverage and sumarry read this.
+      - name: Coverage report
+        run: |
+          dotnet tool run reportgenerator \
+            "-reports:**/TestResults/*/coverage.cobertura.xml" \
+            "-targetdir:TestResults/report" \
+            "-reporttypes:TextSummary;Html"
+          cat TestResults/report/Summary.txt
+
+      # Show the coverage figures and every test and scenario name on the run's
+      # Summary page. The names come from the .trx files written by the test run.
+      - name: Add coverage and test list to job summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo '## Coverage summary'
+            echo '```'
+            cat TestResults/report/Summary.txt
+            echo '```'
+            echo '## Test results'
+            for trx in */TestResults/*.trx; do
+              [ -f "$trx" ] || continue
+              proj=$(basename "$(dirname "$(dirname "$trx")")")
+              total=$(grep -c '<UnitTestResult' "$trx")
+              passed=$(grep '<UnitTestResult' "$trx" | grep -c 'outcome="Passed"' || true)
+              echo ''
+              echo "### $proj: $passed of $total passed"
+              grep '<UnitTestResult' "$trx" | grep -o 'testName="[^"]*"' | sed 's/testName="/- /; s/"$//'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Keep the built output as a downloadable artefact of the run.
+      - name: Upload build artefact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: bp-calculator-release
+          path: BPCalculator/bin/Release/net9.0/
+          retention-days: 7
+
+      # holds all tests and coverage report. Can see trx bdd in the downloaded artefact.
+      - name: Upload coverage and test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: bp-calculator-coverage
+          path: |
+            TestResults/report/
+            **/TestResults/*.trx
+            **/TestResults/*/coverage.cobertura.xml
+          retention-days: 7
+
+  # Security runs beside parrallel to build.
+  security:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore BPCalculator.sln
+
+      # Security: fail fast when any referenced package has a published advisory.
+      # Advisory data comes from the NuGet source.
+      - name: Dependency vulnerability scan
+        run: |
+          set -o pipefail
+          dotnet list package --vulnerable --include-transitive | tee vulnerable.txt
+          if grep -q 'GHSA-' vulnerable.txt; then
+            echo '::error::NuGet reported vulnerable packages. Raise their versions, then push again.'
+            exit 1
+          fi
+          echo 'Dependency scan: no vulnerable NuGet packages (direct or transitive).' >> "$GITHUB_STEP_SUMMARY"
+
+  # SonarCloud code quality runs parrallel to build. It needs the coverage artefact from build.
+  code-quality:
+    needs: build
+    runs-on: ubuntu-latest
+
+    permissions:
+      pull-requests: write
+
+    # SONAR_TOKEN for api access to project.
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_ORG: ${{ vars.SONAR_ORG }}
+      SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+      SONAR_SCANNER_VERSION: '12.1.0'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '9.0.x'
+
+      # Pull the coverage files from the build job.
+      - name: Get coverage from build job
+        uses: actions/download-artifact@v8
+        with:
+          name: bp-calculator-coverage
+          path: .
+
+      # Sonar install.
       - name: Install SonarScanner for .NET
         if: env.SONAR_TOKEN != ''
-        continue-on-error: true
         run: dotnet tool install --global dotnet-sonarscanner --version $SONAR_SCANNER_VERSION
 
       # Sonar scan and wait for result. Exclude packages. continues on error for now.
       - name: Start SonarCloud analysis
         if: env.SONAR_TOKEN != ''
-        continue-on-error: true
         run: |
           dotnet sonarscanner begin \
             /o:"$SONAR_ORG" \
@@ -63,69 +186,29 @@ jobs:
             /d:sonar.exclusions="BPCalculator/wwwroot/lib/**,**/TestResults/**,**/bin/**,**/obj/**" \
             /d:sonar.coverage.exclusions="**/Program.cs,**/Startup.cs"
 
-      # Restores the dependencies and tools of a project
       - name: Restore dependencies
         run: dotnet restore BPCalculator.sln
 
-      # Build project
       - name: Build
         run: dotnet build BPCalculator.sln --configuration Release --no-restore
 
-      # Security: fail fast when any referenced package as a published advisory.
-      #  data comes from the GitHub
-      - name: Dependency vulnerability scan
-        run: |
-          set -o pipefail
-          dotnet list package --vulnerable --include-transitive | tee vulnerable.txt
-          if grep -q 'GHSA-' vulnerable.txt; then
-            echo '::error::NuGet reported vulnerable packages. Raise their versions, then push again.'
-            exit 1
-          fi
-          echo 'Dependency scan: no vulnerable NuGet packages (direct or transitive).' >> "$GITHUB_STEP_SUMMARY"
-
-      # Run unit and BDD tests and collect code coverage. --collect:"XPlat Code
-      # Coverage" is the Coverlet. Writes Cobertura
-      # XML to its own TestResults/<guid>/coverage.cobertura.xml
-      # logger trx to include bdd
-      - name: Unit Test
-        run: dotnet test BPCalculator.sln --configuration Release --no-build --collect:"XPlat Code Coverage" --logger trx
-
-      # Sonar upload and exit if reported. continues on error.
+      # Sonar upload and wait for the quality gate verdict.
       - name: Finish SonarCloud analysis
         if: env.SONAR_TOKEN != ''
-        continue-on-error: true
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
 
-      # Sonar post results into summary, continues if failed.
-      - name: Add SonarCloud gate result to job summary
-        if: ${{ always() && env.SONAR_TOKEN != '' }}
-        run: |
-          {
-            echo '## SonarCloud quality gate'
-            echo ''
-            echo '```'
-            curl -fsSL --proto '=https' --tlsv1.2 --max-redirs 3 -u "$SONAR_TOKEN:" \
-              "https://sonarcloud.io/api/qualitygates/project_status?project=$SONAR_PROJECT_KEY" \
-              | jq -r '.data | "gate: \(.name) -> \(.status)",
-                        (.conditions[] | "  \(.key): \(.status) value:\(.measure.period.value // "-") threshold:\(.measure.period.threshold // "-")")' \
-              || echo 'could not read the gate result from the SonarCloud API'
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+  # Coverage gate: the 80% line-coverage target on the BPCalculator.BloodPressure. 
+  coverage-gate:
+    needs: build
+    runs-on: ubuntu-latest
 
-      # Restore the CLI tools
-      - name: Restore report tool
-        run: dotnet tool restore
+    steps:
+      - name: Get coverage report from build job
+        uses: actions/download-artifact@v8
+        with:
+          name: bp-calculator-coverage
+          path: .
 
-      # Create coverage report with cobertura
-      - name: Coverage report
-        run: |
-          dotnet tool run reportgenerator \
-            "-reports:**/TestResults/*/coverage.cobertura.xml" \
-            "-targetdir:TestResults/report" \
-            "-reporttypes:TextSummary;Html"
-          cat TestResults/report/Summary.txt
-
-      # Quality gate: the 80% line-coverage target. Uses previous report.
       - name: Coverage quality gate
         run: |
           summary=TestResults/report/Summary.txt
@@ -168,45 +251,3 @@ jobs:
             exit 1
           fi
           echo "Coverage gate passed."
-
-      # Show the coverage figures and every test and scenario name on the run's
-      # Summary page. The names come from the .trx files written by the test
-      - name: Add coverage and test list to job summary
-        if: ${{ !cancelled() }}
-        run: |
-          {
-            echo '## Coverage summary'
-            echo '```'
-            cat TestResults/report/Summary.txt
-            echo '```'
-            echo '## Test results'
-            for trx in */TestResults/*.trx; do
-              [ -f "$trx" ] || continue
-              proj=$(basename "$(dirname "$(dirname "$trx")")")
-              total=$(grep -c '<UnitTestResult' "$trx")
-              passed=$(grep '<UnitTestResult' "$trx" | grep -c 'outcome="Passed"' || true)
-              echo ''
-              echo "### $proj: $passed of $total passed"
-              grep '<UnitTestResult' "$trx" | grep -o 'testName="[^"]*"' | sed 's/testName="/- /; s/"$//'
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      # Keep the built output as a downloadable artefact of the run.
-      - name: Upload build artefact
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: bp-calculator-release
-          path: BPCalculator/bin/Release/net9.0/
-          retention-days: 7
-
-      # holds all tests and coverage report. Can see trx bdd in the downloaded artefact.
-      - name: Upload coverage and test results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: bp-calculator-coverage
-          path: |
-            TestResults/report/
-            **/TestResults/*.trx
-          retention-days: 7
