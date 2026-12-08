@@ -13,9 +13,6 @@ on:
     types: [completed]
     branches: [master]
 
-# Floor for any job that sets no permissions of its own. Neither deploy job reads
-# repository contents (no checkout step), so neither lists contents: read. If you add
-# actions/checkout to a job, add contents: read to that job's permissions block.
 permissions:
   contents: read
 
@@ -26,15 +23,14 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Names are configuration, not secrets, so they live in repository variables.
   STAGING_APP: ${{ vars.AZURE_WEBAPP_STAGING_NAME }}
   PROD_APP: ${{ vars.AZURE_WEBAPP_PROD_NAME }}
 
 jobs:
-  # Free app, no gate. A human looks at staging before the production job runs.
+
   deploy-staging:
     runs-on: ubuntu-latest
-    # Only deploy a CI run that succeeded.
+    # Deploys a CI run that succeeded.
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
     environment: staging
 
@@ -43,9 +39,8 @@ jobs:
       actions: read
 
     steps:
-      # The artefact belongs to the CI run, not this run, so pass its run id.
       - name: Get release artefact from CI run
-        # Third-party actions are pinned to a full commit SHA, not a moving major tag.
+        # need ful SHA to pass sonarcloud scan
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bp-calculator-release
@@ -60,8 +55,8 @@ jobs:
           publish-profile: ${{ secrets.AZURE_PUBLISH_PROFILE_STAGING }}
           package: drop
 
-      # Fail the pipeline unless the app really answers. A deploy that "succeeds"
-      # but returns 502 is a failed release. Retry covers the Free tier cold start.
+      # Fail the pipeline unless the app responds.
+      # Retry covers the Free tier cold start.
       - name: Smoke test staging
         run: |
           url="https://${STAGING_APP}.azurewebsites.net/"
@@ -75,7 +70,7 @@ jobs:
             echo "::error::Staging did not return HTTP 200 at $url"
             exit 1
           fi
-          # Proof that static files deployed too (the publish step matters).
+          # Check publish
           css=$(curl -s -o /dev/null -w '%{http_code}' "https://${STAGING_APP}.azurewebsites.net/css/site.css")
           echo "static check: /css/site.css returned HTTP $css"
           {
@@ -89,19 +84,18 @@ jobs:
             echo "| /css/site.css | HTTP $css |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Promotion sits behind an approval gate. The gate is an environment protection
-  # rule (Settings -> Environments -> production -> Required reviewers), not YAML.
+  # Promotion sits behind an approval
   deploy-production:
     needs: deploy-staging
     runs-on: ubuntu-latest
     environment: production
 
-    # This job also downloads the CI artefact by run-id, so it needs actions: read too.
+    # This job also downloads the CI artefact by run-id, so it needs.
     permissions:
       actions: read
 
     steps:
-      # Same bytes that staging ran: promote the artefact, never rebuild it.
+      # Promote the artefact, never rebuild it.
       - name: Get release artefact from CI run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
