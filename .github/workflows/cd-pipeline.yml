@@ -1,0 +1,135 @@
+# CD for the BP Calculator. Deploys the artefact that CI built and tested.
+# Trigger: the CI workflow (BP Calculator Pipeline) finishing on master.
+# Flow: CI artefact -> staging -> approval gate -> production -> smoke test.
+# The build job in CI publishes the app (dotnet publish), so this file never builds.
+name: BP Calculator CD
+
+run-name: Deploy ${{ github.event.workflow_run.head_branch }} to staging then production
+
+on:
+  workflow_run:
+    # The name must match `name:` in .github/workflows/bpcalcpipeline.yml.
+    workflows: ["BP Calculator Pipeline"]
+    types: [completed]
+    branches: [master]
+
+# contents: read covers the checkout.
+# actions: read lets download-artifact read another run's artefact by run-id.
+permissions:
+  contents: read
+  actions: read
+
+# One deployment at a time. A running deployment is never cancelled, so a new
+# push waits instead of leaving a half-deployed app.
+concurrency:
+  group: cd-master
+  cancel-in-progress: false
+
+env:
+  # Names are configuration, not secrets, so they live in repository variables.
+  STAGING_APP: ${{ vars.AZURE_WEBAPP_STAGING_NAME }}
+  PROD_APP: ${{ vars.AZURE_WEBAPP_PROD_NAME }}
+
+jobs:
+  # Free app, no gate. A human looks at staging before the production job runs.
+  deploy-staging:
+    runs-on: ubuntu-latest
+    # Only deploy a CI run that succeeded.
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    environment: staging
+
+    steps:
+      # The artefact belongs to the CI run, not this run, so pass its run id.
+      - name: Get release artefact from CI run
+        uses: actions/download-artifact@v8
+        with:
+          name: bp-calculator-release
+          path: drop
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Deploy to staging
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ env.STAGING_APP }}
+          publish-profile: ${{ secrets.AZURE_PUBLISH_PROFILE_STAGING }}
+          package: drop
+
+      # Fail the pipeline unless the app really answers. A deploy that "succeeds"
+      # but returns 502 is a failed release. Retry covers the Free tier cold start.
+      - name: Smoke test staging
+        run: |
+          url="https://${STAGING_APP}.azurewebsites.net/"
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$url" || echo 000)
+            echo "attempt $i: HTTP $code for $url"
+            if [ "$code" = "200" ]; then ok=1; break; fi
+            sleep 20
+          done
+          if [ "${ok:-0}" != "1" ]; then
+            echo "::error::Staging did not return HTTP 200 at $url"
+            exit 1
+          fi
+          # Proof that static files deployed too (the publish step matters).
+          css=$(curl -s -o /dev/null -w '%{http_code}' "https://${STAGING_APP}.azurewebsites.net/css/site.css")
+          echo "static check: /css/site.css returned HTTP $css"
+          {
+            echo '## Staging deployment'
+            echo ''
+            echo "| Check | Result |"
+            echo '| --- | --- |'
+            echo "| Source CI run | [${{ github.event.workflow_run.run_number }}](${{ github.event.workflow_run.html_url }}) |"
+            echo "| Commit | \`${{ github.event.workflow_run.head_sha }}\` |"
+            echo "| Staging URL | $url (HTTP 200) |"
+            echo "| /css/site.css | HTTP $css |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Promotion sits behind an approval gate. The gate is an environment protection
+  # rule (Settings -> Environments -> production -> Required reviewers), not YAML.
+  deploy-production:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      # Same bytes that staging ran: promote the artefact, never rebuild it.
+      - name: Get release artefact from CI run
+        uses: actions/download-artifact@v8
+        with:
+          name: bp-calculator-release
+          path: drop
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Deploy to production
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ env.PROD_APP }}
+          publish-profile: ${{ secrets.AZURE_PUBLISH_PROFILE_PROD }}
+          package: drop
+
+      - name: Smoke test production
+        run: |
+          url="https://${PROD_APP}.azurewebsites.net/"
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$url" || echo 000)
+            echo "attempt $i: HTTP $code for $url"
+            if [ "$code" = "200" ]; then ok=1; break; fi
+            sleep 20
+          done
+          if [ "${ok:-0}" != "1" ]; then
+            echo "::error::Production did not return HTTP 200 at $url"
+            exit 1
+          fi
+          css=$(curl -s -o /dev/null -w '%{http_code}' "https://${PROD_APP}.azurewebsites.net/css/site.css")
+          echo "static check: /css/site.css returned HTTP $css"
+          {
+            echo '## Production deployment'
+            echo ''
+            echo '| Check | Result |'
+            echo '| --- | --- |'
+            echo "| Source CI run | [${{ github.event.workflow_run.run_number }}](${{ github.event.workflow_run.html_url }}) |"
+            echo "| Commit | \`${{ github.event.workflow_run.head_sha }}\` |"
+            echo "| Production URL | $url (HTTP 200) |"
+            echo "| /css/site.css | HTTP $css |"
+          } >> "$GITHUB_STEP_SUMMARY"
