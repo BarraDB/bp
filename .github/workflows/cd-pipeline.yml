@@ -39,20 +39,9 @@ jobs:
       actions: read
 
     steps:
-      # Run url=https://${STAGING_APP}.azurewebsites.net/ failed with HTTP 000000 on the first
-      # CD run because vars.AZURE_WEBAPP_STAGING_NAME was misspelled in Settings. An unset
-      # variable expands to an empty string, so the target became https://.azurewebsites.net/
-      # and curl resolved no host. Fail here with the reason instead.
-      - name: Check configuration
-        run: |
-          echo "Target app: ${STAGING_APP}"
-          if [ -z "${STAGING_APP}" ]; then
-            echo "::error::STAGING_APP is empty. Create the repository variable AZURE_WEBAPP_STAGING_NAME with the app name (bp-calc-stg)."
-            exit 1
-          fi
 
       - name: Get release artefact from CI run
-        # Full commit SHA pin, not a moving major tag, to pass the SonarCloud scan.
+        # Full commit SHA needed to pass sonarcloud.
         uses: actions/download-artifact@9000827ccba6bd643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bp-calculator-release
@@ -108,15 +97,6 @@ jobs:
       actions: read
 
     steps:
-      # Same check as staging: an empty variable would target https://.azurewebsites.net/
-      # and every curl attempt would fail with HTTP 000.
-      - name: Check configuration
-        run: |
-          echo "Target app: ${PROD_APP}"
-          if [ -z "${PROD_APP}" ]; then
-            echo "::error::PROD_APP is empty. Create the repository variable AZURE_WEBAPP_PROD_NAME with the app name (bp-calc-prod)."
-            exit 1
-          fi
 
       # Promote the artefact, never rebuild it.
       - name: Get release artefact from CI run
