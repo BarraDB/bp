@@ -13,11 +13,11 @@ on:
     types: [completed]
     branches: [master]
 
-# contents: read covers the checkout.
-# actions: read lets download-artifact read another run's artefact by run-id.
+# Floor for any job that sets no permissions of its own. Neither deploy job reads
+# repository contents (no checkout step), so neither lists contents: read. If you add
+# actions/checkout to a job, add contents: read to that job's permissions block.
 permissions:
   contents: read
-  actions: read
 
 # One deployment at a time. A running deployment is never cancelled, so a new
 # push waits instead of leaving a half-deployed app.
@@ -38,10 +38,15 @@ jobs:
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
     environment: staging
 
+    # actions: read lets download-artifact read another run's artefact by run-id.
+    permissions:
+      actions: read
+
     steps:
       # The artefact belongs to the CI run, not this run, so pass its run id.
       - name: Get release artefact from CI run
-        uses: actions/download-artifact@v8
+        # Third-party actions are pinned to a full commit SHA, not a moving major tag.
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bp-calculator-release
           path: drop
@@ -49,7 +54,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Deploy to staging
-        uses: azure/webapps-deploy@v3
+        uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3.0.8
         with:
           app-name: ${{ env.STAGING_APP }}
           publish-profile: ${{ secrets.AZURE_PUBLISH_PROFILE_STAGING }}
@@ -91,10 +96,14 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
 
+    # This job also downloads the CI artefact by run-id, so it needs actions: read too.
+    permissions:
+      actions: read
+
     steps:
       # Same bytes that staging ran: promote the artefact, never rebuild it.
       - name: Get release artefact from CI run
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bp-calculator-release
           path: drop
@@ -102,7 +111,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Deploy to production
-        uses: azure/webapps-deploy@v3
+        uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3.0.8
         with:
           app-name: ${{ env.PROD_APP }}
           publish-profile: ${{ secrets.AZURE_PUBLISH_PROFILE_PROD }}
