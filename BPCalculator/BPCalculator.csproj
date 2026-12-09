@@ -5,6 +5,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Azure.Monitor.OpenTelemetry.AspNetCore" Version="1.6.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Remove="Data\**" />
     <Content Remove="Data\**" />
     <EmbeddedResource Remove="Data\**" />
