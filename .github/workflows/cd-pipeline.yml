@@ -149,10 +149,56 @@ jobs:
             echo "| Report | artefact \`bp-calculator-e2e-staging\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Promotion sits behind an approval. It also waits for the end-to-end tests,
-  # so the approver only sees a release that passed them.
-  deploy-production:
+  # Load test on staging.
+  load-test-staging:
     needs: [deploy-staging, e2e-staging]
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    env:
+      BASE_URL: https://${{ vars.AZURE_WEBAPP_STAGING_NAME }}.azurewebsites.net
+      K6_VERSION: 1.8.3
+      K6_SHA256: c4f9525c6fbd544a27e9bd72edbb318627ecdb16a4b9cd0ffd8b6ea1006bd8a3
+
+    steps:
+      - name: Check out load test script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned k6
+        run: |
+          set -euo pipefail
+          url="https://github.com/grafana/k6/releases/download/v${K6_VERSION}/k6-v${K6_VERSION}-linux-amd64.tar.gz"
+          curl -sSLo k6.tar.gz "$url"
+          echo "${K6_SHA256}  k6.tar.gz" | sha256sum --check --status
+          tar -xzf k6.tar.gz
+          sudo install -m 0755 "k6-v${K6_VERSION}-linux-amd64/k6" /usr/local/bin/k6
+          k6 version
+
+      - name: Run load test on staging
+        run: k6 run load/k6/bp-load.js
+
+      # !cancelled(). want summary even if test fails.
+      - name: Add load test summary to the run page
+        if: ${{ !cancelled() }}
+        run: cat k6-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload k6 summary artefacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bp-calculator-load-staging
+          path: |
+            k6-summary.md
+            k6-summary.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Promotion sits behind an approval. It also waits for the end-to-end tests and
+  # the load test.
+  deploy-production:
+    needs: [deploy-staging, e2e-staging, load-test-staging]
     runs-on: ubuntu-latest
     environment: production
 
