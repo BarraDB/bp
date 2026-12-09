@@ -86,9 +86,73 @@ jobs:
             echo "| /css/site.css | HTTP $css |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Promotion sits behind an approval
-  deploy-production:
+  # End-to-end tests on staging
+  e2e-staging:
     needs: deploy-staging
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    env:
+      BASE_URL: https://${{ vars.AZURE_WEBAPP_STAGING_NAME }}.azurewebsites.net
+
+    defaults:
+      run:
+        working-directory: BPCalculator.E2E.Tests
+
+    steps:
+      - name: Check out tests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.5'
+          cache: 'npm'
+          cache-dependency-path: BPCalculator.E2E.Tests/package-lock.json
+
+      - name: Install Playwright and Chromium
+        run: |
+          npm ci --ignore-scripts
+          npx playwright@1.65.2 install --with-deps chromium
+
+      # BASE_URL comes from the same repository variable the smoke test uses.
+      - name: Run end-to-end tests on staging
+        run: npx playwright@1.65.2 test
+
+      # The HTML report and the traces explain a failure after the run ends.
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bp-calculator-e2e-staging
+          path: |
+            BPCalculator.E2E.Tests/playwright-report/
+            BPCalculator.E2E.Tests/test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Release summary
+        if: ${{ !cancelled() }}
+        run: |
+          total=$(grep -c '<testcase' test-results/results.xml || true)
+          failed=$(grep -c '<failure' test-results/results.xml || true)
+          passed=$((total - failed))
+          {
+            echo '## End-to-end tests on staging'
+            echo ''
+            echo '| Check | Result |'
+            echo '| --- | --- |'
+            echo "| Target | $BASE_URL |"
+            echo "| Scenarios | $passed of $total passed |"
+            echo "| Report | artefact \`bp-calculator-e2e-staging\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Promotion sits behind an approval. It also waits for the end-to-end tests,
+  # so the approver only sees a release that passed them.
+  deploy-production:
+    needs: [deploy-staging, e2e-staging]
     runs-on: ubuntu-latest
     environment: production
 

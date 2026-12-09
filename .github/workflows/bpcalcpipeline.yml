@@ -56,7 +56,7 @@ jobs:
       - name: Restore report tool
         run: dotnet tool restore
 
-      # Create the coverage report - coverage and sumarry read this.
+      # Create the coverage report - coverage and summary read this.
       - name: Coverage report
         run: |
           dotnet tool run reportgenerator \
@@ -87,10 +87,6 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Publish for deployment. dotnet build alone leaves out wwwroot and Web.config, so
-      # deploying bin/Release/net9.0 would serve no static files. dotnet publish copies the
-      # static site and writes the IIS Web.config. CD deploys this output unchanged, so
-      # staging and production run the bytes CI tested.
       - name: Publish for deployment
         run: dotnet publish BPCalculator/BPCalculator.csproj --configuration Release --no-build --output publish
 
@@ -180,6 +176,9 @@ jobs:
         run: dotnet tool install --global dotnet-sonarscanner --version $SONAR_SCANNER_VERSION
 
       # Sonar scan and wait for result. Exclude packages. continues on error for now.
+      # The Playwright suite gets no code-coverage feed and its files are test
+      # code, so it sits in sonar.coverage.exclusions. Without that, the
+      # new-code coverage condition would read an unmeasured TypeScript file.
       - name: Start SonarCloud analysis
         if: env.SONAR_TOKEN != ''
         run: |
@@ -190,8 +189,8 @@ jobs:
             /d:sonar.token="$SONAR_TOKEN" \
             /d:sonar.qualitygate.wait=true \
             /d:sonar.cs.cobertura.reportsPaths="*/TestResults/*/coverage.cobertura.xml" \
-            /d:sonar.exclusions="BPCalculator/wwwroot/lib/**,**/TestResults/**,**/bin/**,**/obj/**" \
-            /d:sonar.coverage.exclusions="**/Program.cs,**/Startup.cs"
+            /d:sonar.exclusions="BPCalculator/wwwroot/lib/**,**/TestResults/**,**/bin/**,**/obj/**,BPCalculator.E2E.Tests/node_modules/**,BPCalculator.E2E.Tests/playwright-report/**,BPCalculator.E2E.Tests/test-results/**" \
+            /d:sonar.coverage.exclusions="**/Program.cs,**/Startup.cs,BPCalculator.E2E.Tests/**"
 
       - name: Restore dependencies
         run: dotnet restore BPCalculator.sln
