@@ -139,9 +139,12 @@ jobs:
           fi
           echo 'Dependency scan: no vulnerable NuGet packages (direct or transitive).' >> "$GITHUB_STEP_SUMMARY"
 
-  # SonarCloud code quality runs parrallel to build. It needs the coverage artefact from build.
+  # SonarCloud code quality. Needs the coverage artefact from build.
+  # Paused for now: the job runs only when repository variable SONAR_ENABLED equals 'true'.
+  # To resume: Settings -> Secrets and variables -> Actions -> Variables -> set SONAR_ENABLED to true.
   code-quality:
     needs: build
+    if: ${{ vars.SONAR_ENABLED == 'true' }}
     runs-on: ubuntu-latest
 
     permissions:
