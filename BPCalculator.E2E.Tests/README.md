@@ -48,12 +48,16 @@ Nothing about these installs floats:
 - `--ignore-scripts` stops a dependency running install code on the machine.
   None of the five installed packages has an install script today, so it
   changes no behaviour here, only the risk.
-- `npx` names the version too. The CD job runs
-  `npx playwright@1.65.2 install --with-deps chromium` and
-  `npx playwright@1.65.2 test`, so `npx` can never fetch a release the
-  lockfile did not approve. Plain `npx playwright` also resolves to the
-  1.65.2 copy inside `node_modules`; verified with a cold `npx` cache, which
-  printed `Version 1.65.2` and downloaded nothing.
+- `npx` never installs anything. The CD job runs
+  `npx --no-install playwright@1.65.2 install --with-deps chromium` and
+  `npx --no-install playwright@1.65.2 test`. The exact version answers SonarCloud
+  rule `githubactions:S8543` (define an exact package version), and
+  `--no-install` answers `githubactions:S6505` (`npx` can install a package
+  on demand and run its lifecycle scripts). Verified with `npm_config_offline`
+  on and a cold `npx` cache: the command printed `Version 1.65.2` and reached
+  no registry at all, because it used the copy `npm ci` had already installed.
+  With a package that is not installed, the same flag fails instead of
+  downloading.
 
 To change a dependency, edit `package.json`, run `npm install`, commit the
 updated lockfile and re-run the suite. Then update the `playwright@` version in
