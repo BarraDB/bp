@@ -12,7 +12,7 @@ namespace BPCalculator
         [Display(Name="Pre-High Blood Pressure")] PreHigh,
         [Display(Name ="High Blood Pressure")]  High
     };
-
+    
     public class BloodPressure
     {
         public const int SystolicMin = 70;
